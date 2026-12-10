@@ -429,6 +429,11 @@ if [[ -n "${NOCTALIA_WALLPAPER_PATH:-}" ]]; then
 		log "DRY RUN palette: would sync palette for $(basename "$current")"
 		exit 0
 	fi
+	# In KDE the lock screen is a separate config from the desktop, and
+	# nothing else mirrors a wallpaper changed elsewhere into it.
+	if [[ "$SESSION" == "kde" ]]; then
+		sync_lockscreen "$mode" "$current"
+	fi
 	sync_palette "$current"
 	exit 0
 fi
@@ -512,6 +517,17 @@ elif [[ "$SESSION" == "kde" ]]; then
 			if plasma-apply-wallpaperimage "$chosen" >/dev/null 2>&1; then
 				log "$mode: set KDE wallpaper -> $chosen"
 			else
+				# plasma-apply-wallpaperimage can write the desktop config
+				# and still exit non-zero (e.g. it times out against
+				# plasmashell right after boot). If the config now points
+				# at the chosen image, the desktop did change: sync the
+				# lock screen before bailing, or it keeps the old image
+				# until the next mode change.
+				current="$(get_kde_current_wallpaper || true)"
+				if [[ "$current" == "$chosen" ]]; then
+					log "$mode: KDE wallpaper applied despite plasma-apply failure -> $chosen"
+					sync_lockscreen "$mode" "$chosen"
+				fi
 				bail "plasma-apply-wallpaperimage failed for $chosen"
 			fi
 		else
